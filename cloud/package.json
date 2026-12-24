@@ -1,0 +1,14 @@
+{
+  "name": "mdi",
+  "private": true,
+  "type": "module",
+  "scripts": { "dev": "wrangler dev", "deploy": "wrangler deploy" },
+  "devDependencies": { "wrangler": "4.177.0" },
+  "cloudflare": {
+    "bindings": {
+      "APP_PASSWORD": { "description": "Le mot de passe pour ouvrir l'application : **12 caractères au minimum**, utilisé nulle part ailleurs. Garde-le dans ton gestionnaire de mots de passe." },
+      "DB": { "description": "Base de données (offre gratuite)." },
+      "FILES": { "description": "Fichiers joints (offre gratuite)." }
+    }
+  }
+}
