@@ -41,7 +41,7 @@ let draft = null; // dépense en cours : {id, isNew, old, receipt, blob} ; recei
 
 let toastTimer;
 const toast = text => { $('toast').textContent = text; $('toast').hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => $('toast').hidden = true, 5000); };
-const status = text => { $('status').textContent = text || ''; $('status').hidden = !text; };
+const status = text => { $('bRemind').hidden = true; $('status').textContent = text || ''; $('status').hidden = !text; };
 const open = id => { if (!$(id).open) $(id).showModal(); };
 const close = id => { if ($(id).open) $(id).close(); };
 let stop = null;
@@ -72,7 +72,7 @@ const putExpense = async (e, blob, oldReceipt) => {
   await tx('readwrite', s => {
     if (oldReceipt && oldReceipt.id !== e.receipt?.id) s('receipts').delete(oldReceipt.id);
     if (buf) s('receipts').put({ type: blob.type, buf }, e.receipt.id);
-    s('expenses').put(e);
+    s('expenses').put(e); s('settings').put(today(), 'changedAt');
   });
   expenses = [...expenses.filter(x => x.id !== e.id), e].sort((a, b) => a.date < b.date ? 1 : a.date > b.date ? -1 : a.id < b.id ? 1 : -1);
 };
@@ -365,7 +365,7 @@ const save = async () => {
 const remove = async () => {
   const d = draft; close('dConfirm');
   try {
-    await tx('readwrite', s => { s('expenses').delete(d.id); if (d.old.receipt) s('receipts').delete(d.old.receipt.id); });
+    await tx('readwrite', s => { s('expenses').delete(d.id); s('settings').put(today(), 'changedAt'); if (d.old.receipt) s('receipts').delete(d.old.receipt.id); });
     expenses = expenses.filter(e => e.id !== d.id); draft = null; close('dEdit'); render(); toast('Dépense supprimée');
   } catch (e) { toast("La dépense n'est pas supprimée. " + reason(e)); }
 };
@@ -548,7 +548,7 @@ on('form', ev => { ev.preventDefault(); save(); }, 'submit');
 on('bDelete', () => open('dConfirm')); on('bReally', remove);
 on('thumb', view); on('bNoReceipt', () => { draft.blob = draft.receipt = null; showReceipt(); });
 const menu = (id, fn) => on(id, () => { close('dMenu'); fn(); });
-menu('mMail', () => monthPdf(true)); menu('mPdf', () => monthPdf(false)); menu('mBackup', backup); menu('mBudget', askBudget); menu('mCats', () => { drawCats(); open('dCats'); });
+menu('mMail', () => monthPdf(true)); menu('mPdf', () => monthPdf(false)); menu('mBackup', backup); on('bRemind', backup); menu('mBudget', askBudget); menu('mCats', () => { drawCats(); open('dCats'); });
 menu('mCsv', () => { const l = current(); if (l.length) share([fileOf(fileBase() + '.csv', csv(l))], 'Dépenses ' + monthLabel(month)); });
 menu('mCsvAll', () => expenses.length ? share([fileOf('depenses_tout.csv', csv(expenses))], 'Toutes mes dépenses') : toast('Aucune dépense'));
 menu('mJarvis', () => {
@@ -556,6 +556,7 @@ menu('mJarvis', () => {
   $('jInfo').textContent = monthLabel(month) + ' : ' + l.length + ' dépense(s), ' + euros(sum(l)) + '.';
   $('jSubject').textContent = '[Jarvis] Dépenses ' + month; open('dJarvis');
 });
+on('bTab', () => { close('dInstall'); setting('tabOk', true).catch(() => {}); });
 on('jSave', () => share([fileOf('jarvis_depenses_' + month + '.csv', csv(inMonth(month)))], $('jSubject').textContent));
 on('jCopy', async () => { try { await navigator.clipboard.writeText($('jSubject').textContent); $('jCopy').textContent = 'Objet copié'; setTimeout(() => $('jCopy').textContent = "Copier l'objet", 2500); } catch { toast("Copie impossible : sélectionne l'objet à la main."); } });
 on('budgetForm', ev => { ev.preventDefault(); const c = parseEuros($('budget').value); $('budgetErr').hidden = !!c; if (c) setBudget(c); }, 'submit');
@@ -564,10 +565,17 @@ on('catForm', async ev => { ev.preventDefault(); const n = $('newCat').value.tri
 document.addEventListener('visibilitychange', () => { if (document.hidden) close('dCam'); else render(); });
 
 /* ---------- Démarrage ---------- */
+/* Sur iPhone, une page de Safari et une icône de l'écran d'accueil ont chacune leur stockage.
+   Celui de Safari peut être effacé après 7 jours sans visite : rappel plus fréquent. */
+const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const inTab = ios && !navigator.standalone && !matchMedia('(display-mode: standalone)').matches;
 const remindBackup = async () => {
-  if (expenses.length < 5) return;
-  const last = await tx('readonly', s => s('settings').get('backupAt'));
-  if (!last || (local(today()) - local(last)) / 864e5 > 30) status("Tes dépenses ne sont que dans cet appareil. Pense à faire une « Sauvegarde complète » depuis le menu, une fois par mois.");
+  if (expenses.length < (inTab ? 1 : 5)) return;
+  const last = await tx('readonly', s => s('settings').get('backupAt')), changed = await tx('readonly', s => s('settings').get('changedAt'));
+  if (last && changed && changed < last) return; // rien de nouveau depuis la dernière sauvegarde
+  if (last && (local(today()) - local(last)) / 864e5 < (inTab ? 7 : 30)) return;
+  status(inTab ? 'Safari peut effacer tes dépenses. Fais une sauvegarde chaque semaine et garde-la dans Fichiers ou dans un mail.' : 'Tes dépenses ne sont que dans cet appareil. Fais une sauvegarde une fois par mois.');
+  $('bRemind').hidden = false;
 };
 const start = async () => {
   /* Nouvelle version : on recharge, sauf si une fenêtre est ouverte (elle s'appliquera au prochain lancement) */
@@ -575,10 +583,7 @@ const start = async () => {
   navigator.serviceWorker?.addEventListener('controllerchange', () => { if (known && !document.querySelector('dialog[open]')) location.reload(); });
   navigator.serviceWorker?.register('sw.js').catch(() => {});
   render();
-  /* Safari et l'app installée ont chacun leur stockage : sur iPhone, on n'enregistre que dans l'app */
-  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-  if (ios && !navigator.standalone && !matchMedia('(display-mode: standalone)').matches) { $('dInstall').addEventListener('cancel', ev => ev.preventDefault()); open('dInstall'); return; }
-  try { await load(); render(); await remindBackup(); } catch (e) { console.error(e); status("Tes dépenses ne s'ouvrent pas. Ferme l'app et rouvre-la."); }
+  try { await load(); render(); if (inTab && !await tx('readonly', s => s('settings').get('tabOk'))) open('dInstall'); await remindBackup(); } catch (e) { console.error(e); status("Tes dépenses ne s'ouvrent pas. Ferme l'app et rouvre-la."); }
 };
 start();
 }

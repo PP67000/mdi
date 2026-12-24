@@ -163,6 +163,7 @@ code{overflow-wrap:anywhere;background:var(--field);padding:10px 12px;border-rad
 </header>
 <main>
   <p class="note" id="status" role="status" hidden></p>
+  <button class="btn main" id="bRemind" style="width:100%;margin-top:10px" hidden>Faire la sauvegarde</button>
   <div class="search" id="searchBox" hidden><input type="search" id="search" placeholder="Magasin, note, catégorie, montant" aria-label="Rechercher dans toutes les dépenses"><button class="ib" id="bFindX" aria-label="Fermer la recherche"><svg class="i"><use href="#i-x"/></svg></button></div>
   <div id="list"></div>
 </main>
@@ -236,12 +237,16 @@ code{overflow-wrap:anywhere;background:var(--field);padding:10px 12px;border-rad
 <dialog id="dReady"><div class="in"><h2 id="readyTitle"></h2><p id="readyText"></p><button class="btn main" id="bShare">Envoyer ou enregistrer</button><button class="btn" data-close>Fermer</button></div></dialog>
 
 <dialog id="dInstall" class="full" aria-labelledby="installTitle"><div class="in" style="padding-top:max(32px,env(safe-area-inset-top))">
-  <img src="icon-180.png" alt="" width="90" height="90" style="border-radius:20px">
-  <h2 id="installTitle">Installe l'app sur ton iPhone</h2>
-  <p>1. Dans Safari, touche le bouton Partager (un carré avec une flèche vers le haut). S'il n'apparaît pas, touche d'abord les trois points « … ».</p>
-  <p>2. Choisis « Sur l'écran d'accueil », puis « Ajouter ».</p>
-  <p>3. Ouvre l'app depuis sa nouvelle icône.</p>
-  <p class="note" style="margin:0">Utilise toujours l'icône : c'est là que tes dépenses et tes tickets sont gardés. Rien n'est envoyé sur internet.</p></div></dialog>
+  <img src="icon-180.png" alt="" width="72" height="72" style="border-radius:16px">
+  <h2 id="installTitle">Tes dépenses restent dans Safari</h2>
+  <p>Rien n'est envoyé sur internet. Mais Safari peut effacer ces données :</p>
+  <ul style="margin:0;padding-left:20px;display:grid;gap:8px">
+    <li>si tu passes plus de 7 jours sans utiliser cette page ;</li>
+    <li>si tu effaces l'historique et les données de sites.</li></ul>
+  <p>Ouvre-la donc chaque semaine, toujours dans Safari et hors navigation privée, et fais la sauvegarde quand l'app te la propose.</p>
+  <p class="note" style="margin:0">Tu avais déjà des dépenses ici et elles ont disparu ? Continue, puis choisis « Reprendre une sauvegarde » dans le menu.</p>
+  <button class="btn main" id="bTab">Continuer dans Safari</button>
+  <p style="font-size:15px;color:var(--soft)">Plus sûr : bouton Partager, puis « Sur l'écran d'accueil ». L'icône garde ses propres dépenses, séparées de celles de Safari.</p></div></dialog>
 <div id="toast" role="status" hidden></div>
 
 <script src="parser.js"></script>
