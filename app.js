@@ -161,16 +161,6 @@ const loadPdfJs = async () => {
 };
 const jpeg = (canvas, q = .82) => new Promise((ok, no) => canvas.toBlob(b => b ? ok(b) : no(new Error('image')), 'image/jpeg', q));
 const canvasOf = (w, h) => { const c = el('canvas', { width: Math.max(1, Math.round(w)), height: Math.max(1, Math.round(h)) }), x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); return [c, x]; };
-const shrink = async (file, max = 1800) => {
-  const url = URL.createObjectURL(file);
-  try {
-    const img = el('img', { src: url }); await img.decode();
-    const s = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
-    const [c, x] = canvasOf(img.naturalWidth * s, img.naturalHeight * s);
-    x.drawImage(img, 0, 0, c.width, c.height);
-    return await jpeg(c);
-  } finally { URL.revokeObjectURL(url); }
-};
 const pdfPages = async (blob, maxPages, maxSide = 1600) => {
   const lib = await loadPdfJs(), doc = await lib.getDocument({ data: new Uint8Array(await blob.arrayBuffer()), isEvalSupported: false }).promise, out = [];
   try {
@@ -184,7 +174,6 @@ const pdfPages = async (blob, maxPages, maxSide = 1600) => {
   return out;
 };
 const isPdf = async f => f.type === 'application/pdf' || new TextDecoder().decode(await f.slice(0, 4).arrayBuffer()) === '%PDF';
-const prepare = async file => await isPdf(file) ? new Blob([file], { type: 'application/pdf' }) : shrink(file);
 const receiptBlob = async r => { const a = await tx('readonly', s => s('receipts').get(r.id)); if (!a) throw new Error('reçu introuvable'); return new Blob([a.buf], { type: a.type }); };
 const pagesOf = (blob, max = 10) => blob.type === 'application/pdf' ? pdfPages(blob, max) : Promise.resolve([blob]);
 
@@ -210,7 +199,11 @@ const ocr = async pages => {
   const dir = new URL('vendor/tesseract/', location.href).href;
   reader ||= window.Tesseract.createWorker('fra', 1, { workerPath: dir + 'worker.min.js', corePath: dir.replace(/\/$/, ''), langPath: dir.replace(/\/$/, ''), workerBlobURL: false, cacheMethod: 'none' }).catch(e => { reader = null; throw e; });
   const w = await reader, out = [];
-  for (const p of pages) out.push((await w.recognize(p)).data.text);
+  for (const p of pages) {
+    const url = URL.createObjectURL(p), img = el('img', { src: url }); await img.decode(); URL.revokeObjectURL(url);
+    const [c, x] = canvasOf(img.naturalWidth, img.naturalHeight); x.drawImage(img, 0, 0);
+    out.push((await w.recognize(window.scan.flatten(c))).data.text); c.width = c.height = 0;
+  }
   return out.join('\n');
 };
 const readReceipt = async blob => {
@@ -218,11 +211,89 @@ const readReceipt = async blob => {
   return window.parseReceipt(await ocr(await pagesOf(blob, 2)), today());
 };
 
+/* ---------- Scanner : caméra, cadre bleu, recadrage ---------- */
+const canvasFrom = (src, w, h, max = 3000) => { const k = Math.min(1, max / Math.max(w, h)), [c, x] = canvasOf(w * k, h * k); x.drawImage(src, 0, 0, c.width, c.height); return c; };
+let stream = null, seek = null, frame = null, misses = 0;
+const stopCam = () => { clearTimeout(seek); seek = null; stream?.getTracks().forEach(t => t.stop()); stream = null; $('video').srcObject = null; };
+const look = () => {
+  const v = $('video'), p = $('live').firstElementChild;
+  if (!stream) return;
+  if (v.videoWidth) {
+    const q = window.scan.find(v, v.videoWidth, v.videoHeight);
+    if (q) { // suit le ticket en douceur, sauf grand mouvement
+      const far = !frame || q.some((c, i) => Math.hypot(c[0] - frame[i][0], c[1] - frame[i][1]) > .12);
+      frame = far ? q : q.map((c, i) => c.map((n, j) => frame[i][j] + (n - frame[i][j]) * .5)); misses = 0;
+    } else if (++misses > 4) frame = null;
+    p.toggleAttribute('hidden', !frame); $('bShoot').classList.toggle('on', !!frame);
+    $('camText').textContent = frame ? 'Ticket repéré, ne bouge plus' : 'Cadre le ticket en entier, sur un fond plus sombre';
+    if (frame) { // la vidéo remplit l'écran en débordant : même calcul pour le cadre
+      const W = v.clientWidth, H = v.clientHeight, k = Math.max(W / v.videoWidth, H / v.videoHeight), w = v.videoWidth * k, h = v.videoHeight * k;
+      p.setAttribute('points', frame.map(([x, y]) => (x * w - (w - W) / 2) / W + ',' + (y * h - (h - H) / 2) / H).join(' '));
+    }
+  }
+  seek = setTimeout(look, 130);
+};
+const openCam = async () => {
+  frame = null; misses = 9; $('live').firstElementChild.setAttribute('hidden', '');
+  $('bShoot').hidden = false; $('camPhoto').hidden = true; $('camText').textContent = 'Ouverture de la caméra…'; open('dCam');
+  try {
+    const s = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: 'environment', width: { ideal: 3840 }, height: { ideal: 2160 } } });
+    if (!$('dCam').open) { s.getTracks().forEach(t => t.stop()); return; }
+    stopCam(); stream = s; $('video').srcObject = s; await $('video').play(); look();
+  } catch { // refus ou caméra occupée : l'appareil photo de l'iPhone reste possible
+    stopCam(); $('bShoot').hidden = true; $('camPhoto').hidden = false;
+    $('camText').textContent = "La caméra n'est pas autorisée dans l'app. Prends la photo avec l'appareil photo.";
+  }
+};
+const shoot = () => {
+  const v = $('video'); if (!stream || !v.videoWidth) return;
+  const c = canvasFrom(v, v.videoWidth, v.videoHeight), q = window.scan.find(c, c.width, c.height) || frame;
+  close('dCam'); stopCam(); takePhoto(c, q, false);
+};
+/* Coins ajustables au doigt. Rend l'image recadrée, l'image entière, ou null si on annule */
+const crop = (canvas, found) => new Promise(done => {
+  const q = (found || [[.08, .08], [.92, .08], [.92, .92], [.08, .92]]).map(p => [...p]), box = $('cropBox'), line = $('cropLine').firstElementChild;
+  const names = ['haut gauche', 'haut droit', 'bas droit', 'bas gauche'];
+  const dots = q.map((p, i) => {
+    const b = el('button', { type: 'button', className: 'corner' }); b.setAttribute('aria-label', 'Coin ' + names[i]);
+    const move = (x, y) => { p[0] = Math.min(1, Math.max(0, x)); p[1] = Math.min(1, Math.max(0, y)); draw(); };
+    let grab = null;
+    b.onpointerdown = e => { const r = box.getBoundingClientRect(); b.setPointerCapture(e.pointerId); grab = [p[0] - e.clientX / r.width, p[1] - e.clientY / r.height]; e.preventDefault(); };
+    b.onpointermove = e => { if (!grab) return; const r = box.getBoundingClientRect(); move(e.clientX / r.width + grab[0], e.clientY / r.height + grab[1]); };
+    b.onpointerup = b.onpointercancel = () => { grab = null; };
+    b.onkeydown = e => { const d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key]; if (d) { e.preventDefault(); move(p[0] + d[0] * .01, p[1] + d[1] * .01); } };
+    return b;
+  });
+  const draw = () => { line.setAttribute('points', q.map(p => p.join(',')).join(' ')); dots.forEach((d, i) => { d.style.left = q[i][0] * 100 + '%'; d.style.top = q[i][1] * 100 + '%'; }); };
+  const fit = () => {
+    const s = $('cropStage').getBoundingClientRect(), top = $('dCrop').querySelector('.head').offsetHeight, foot = $('dCrop').querySelector('.shoot').offsetHeight;
+    const W = s.width - 40, H = s.height - top - foot - 24, k = Math.min(W / canvas.width, H / canvas.height), w = canvas.width * k, h = canvas.height * k;
+    Object.assign(box.style, { width: w + 'px', height: h + 'px', left: (s.width - w) / 2 + 'px', top: top + 4 + (H - h) / 2 + 'px' });
+  };
+  const end = result => { window.removeEventListener('resize', fit); $('dCrop').oncancel = null; close('dCrop'); box.replaceChildren($('cropLine')); done(result); };
+  box.replaceChildren(canvas, $('cropLine'), ...dots); draw(); open('dCrop'); fit(); window.addEventListener('resize', fit);
+  $('bCrop').onclick = () => end(window.scan.warp(canvas, q));
+  $('bWhole').onclick = () => end(canvasFrom(canvas, canvas.width, canvas.height, 1800));
+  $('bCropX').onclick = () => end(null);
+  $('dCrop').oncancel = e => { e.preventDefault(); end(null); };
+});
+const takePhoto = async (canvas, found, intoForm) => {
+  const c = await crop(canvas, found); canvas.width = canvas.height = 0;
+  if (c) await takeBlob(await jpeg(c, .85), intoForm);
+};
+
 const takeFile = async (file, intoForm) => {
   if (!file) return;
-  let blob;
+  let blob, photo;
   busy('Préparation du reçu…');
-  try { blob = await prepare(file); } catch { idle(); toast('Impossible de lire ce fichier. Essaie avec une photo ou un PDF.'); return; }
+  try {
+    if (await isPdf(file)) blob = new Blob([file], { type: 'application/pdf' });
+    else { const url = URL.createObjectURL(file); try { const img = el('img', { src: url }); await img.decode(); photo = canvasFrom(img, img.naturalWidth, img.naturalHeight); } finally { URL.revokeObjectURL(url); } }
+  } catch { idle(); toast('Impossible de lire ce fichier. Essaie avec une photo ou un PDF.'); return; }
+  idle();
+  if (photo) await takePhoto(photo, window.scan.find(photo, photo.width, photo.height), intoForm); else await takeBlob(blob, intoForm);
+};
+const takeBlob = async (blob, intoForm) => {
   let info = null, note = "Lecture impossible sur ce reçu : saisis les informations à la main. Le reçu est bien joint.";
   const skipped = Symbol('à la main');
   try {
@@ -472,7 +543,7 @@ on('bAdd', () => edit(null)); on('ticket', askBudget); on('bMenu', () => open('d
 on('bFind', () => { $('searchBox').hidden = false; $('search').focus(); });
 on('bFindX', () => { $('search').value = ''; $('searchBox').hidden = true; render(); });
 on('search', render, 'input');
-onFile('inCam', f => takeFile(f)); onFile('inFile', f => takeFile(f)); onFile('inReceipt', f => takeFile(f, true)); onFile('inZip', importZip);
+on('bCam', openCam); on('bShoot', shoot); on('dCam', stopCam, 'close'); onFile('inCam', f => { close('dCam'); takeFile(f); }); onFile('inFile', f => takeFile(f)); onFile('inReceipt', f => takeFile(f, true)); onFile('inZip', importZip);
 on('form', ev => { ev.preventDefault(); save(); }, 'submit');
 on('bDelete', () => open('dConfirm')); on('bReally', remove);
 on('thumb', view); on('bNoReceipt', () => { draft.blob = draft.receipt = null; showReceipt(); });
@@ -490,7 +561,7 @@ on('jCopy', async () => { try { await navigator.clipboard.writeText($('jSubject'
 on('budgetForm', ev => { ev.preventDefault(); const c = parseEuros($('budget').value); $('budgetErr').hidden = !!c; if (c) setBudget(c); }, 'submit');
 on('bNoBudget', () => setBudget(0));
 on('catForm', async ev => { ev.preventDefault(); const n = $('newCat').value.trim(); if (!n) return; if (cats.includes(n)) { toast('Cette catégorie existe déjà'); return; } if (await setCats([...cats, n])) $('newCat').value = ''; }, 'submit');
-document.addEventListener('visibilitychange', () => { if (!document.hidden) render(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) close('dCam'); else render(); });
 
 /* ---------- Démarrage ---------- */
 const remindBackup = async () => {
@@ -499,6 +570,9 @@ const remindBackup = async () => {
   if (!last || (local(today()) - local(last)) / 864e5 > 30) status("Tes dépenses ne sont que dans cet appareil. Pense à faire une « Sauvegarde complète » depuis le menu, une fois par mois.");
 };
 const start = async () => {
+  /* Nouvelle version : on recharge, sauf si une fenêtre est ouverte (elle s'appliquera au prochain lancement) */
+  const known = navigator.serviceWorker?.controller;
+  navigator.serviceWorker?.addEventListener('controllerchange', () => { if (known && !document.querySelector('dialog[open]')) location.reload(); });
   navigator.serviceWorker?.register('sw.js').catch(() => {});
   render();
   /* Safari et l'app installée ont chacun leur stockage : sur iPhone, on n'enregistre que dans l'app */

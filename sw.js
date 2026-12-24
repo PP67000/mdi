@@ -1,7 +1,7 @@
 /* Garde le programme dans le téléphone pour qu'il s'ouvre sans internet.
    Changer VERSION à chaque mise en ligne. */
-const VERSION = 'v1';
-const CORE = ['./', 'index.html', 'app.js', 'parser.js', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png',
+const VERSION = 'v2';
+const CORE = ['./', 'index.html', 'app.js', 'parser.js', 'scan.js', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png',
   'vendor/jszip.min.js', 'vendor/jspdf.umd.min.js', 'vendor/pdf.min.js', 'vendor/pdf.worker.min.js',
   'vendor/tesseract/tesseract.min.js', 'vendor/tesseract/worker.min.js', 'vendor/tesseract/tesseract-core-simd-lstm.wasm.js', 'vendor/tesseract/fra.traineddata.gz'];
 self.addEventListener('install', e => e.waitUntil(caches.open(VERSION).then(c => c.addAll(CORE.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting())));

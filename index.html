@@ -85,7 +85,26 @@ main h2{font-size:18px;margin:26px 0 6px}
 label.btn:focus-within{outline:3px solid var(--amber);outline-offset:2px}
 .file{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden}
 
+/* Scanner */
+.dark{background:#000;color:#fff;overflow:hidden}
+.dark .head{position:absolute;inset:0 0 auto;background:linear-gradient(#000c,#0000);padding-bottom:22px}
+.dark .head p{flex:1;padding-right:44px;text-align:center;font-weight:500}
+.stage{position:absolute;inset:0;overflow:hidden}
+#video{width:100%;height:100%;object-fit:cover}
+#live,#cropLine{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none}
+.dark polygon{fill:#2f8cff40;stroke:#3d95ff;stroke-width:4px;stroke-linejoin:round;vector-effect:non-scaling-stroke}
+.shoot{position:absolute;inset:auto 0 0;padding:16px 16px calc(24px + env(safe-area-inset-bottom));display:grid;justify-items:center;background:linear-gradient(#0000,#000c)}
+.shoot.two{justify-items:stretch;background:#000}
+.dark .btn:not(.main){background:#2b2f2d}
+#bShoot{width:76px;height:76px;border-radius:50%;background:#fff;box-shadow:0 0 0 4px #000,0 0 0 8px #fff}
+#bShoot.on{box-shadow:0 0 0 4px #000,0 0 0 8px #3d95ff}
+#cropBox{position:absolute;touch-action:none}
+#cropBox canvas{position:absolute;inset:0;width:100%;height:100%}
+.corner{position:absolute;width:56px;height:56px;margin:-28px;touch-action:none;border-radius:50%}
+.corner::after{content:"";position:absolute;inset:15px;border:4px solid #3d95ff;border-radius:50%;background:#fff6}
+
 /* Fenêtres */
+.dark{color-scheme:dark}
 dialog{border:0;padding:0;background:var(--bg);color:var(--ink);width:100%;max-width:640px;max-height:100%;margin:auto auto 0;border-radius:20px 20px 0 0}
 dialog.full{height:100%;border-radius:0;margin:0 auto}
 dialog::backdrop{background:#04120dcc}
@@ -148,7 +167,7 @@ code{overflow-wrap:anywhere;background:var(--field);padding:10px 12px;border-rad
   <div id="list"></div>
 </main>
 <div class="dock"><div>
-  <label class="btn main"><input class="file" type="file" id="inCam" accept="image/*" capture="environment"><svg class="i"><use href="#i-cam"/></svg>Scanner un ticket</label>
+  <button class="btn main" id="bCam"><svg class="i"><use href="#i-cam"/></svg>Scanner un ticket</button>
   <label class="btn side"><input class="file" type="file" id="inFile" accept="image/*,application/pdf"><svg class="i"><use href="#i-doc"/></svg>Fichier</label>
   <button class="btn side" id="bAdd"><svg class="i"><use href="#i-plus"/></svg>À la main</button>
 </div></div>
@@ -203,6 +222,16 @@ code{overflow-wrap:anywhere;background:var(--field);padding:10px 12px;border-rad
 
 <dialog id="dView" class="full" aria-label="Reçu"><div class="head"><button class="ib" data-close aria-label="Fermer"><svg class="i"><use href="#i-x"/></svg></button><h2>Reçu</h2><button class="btn" id="bSaveReceipt">Envoyer</button></div><div class="in pages" id="pages"></div></dialog>
 
+<dialog id="dCam" class="full dark" aria-label="Scanner un ticket">
+  <div class="stage"><video id="video" playsinline muted autoplay></video><svg id="live" viewBox="0 0 1 1" preserveAspectRatio="none"><polygon hidden/></svg></div>
+  <div class="head"><button class="ib" data-close aria-label="Annuler"><svg class="i"><use href="#i-x"/></svg></button><p id="camText" role="status"></p></div>
+  <div class="shoot"><button id="bShoot" aria-label="Prendre la photo"></button><label class="btn" id="camPhoto"><input class="file" type="file" id="inCam" accept="image/*" capture="environment">Utiliser l'appareil photo</label></div></dialog>
+
+<dialog id="dCrop" class="full dark" aria-label="Recadrer le ticket">
+  <div class="stage" id="cropStage"><div id="cropBox"><svg id="cropLine" viewBox="0 0 1 1" preserveAspectRatio="none"><polygon/></svg></div></div>
+  <div class="head"><button class="ib" id="bCropX" aria-label="Annuler"><svg class="i"><use href="#i-x"/></svg></button><p>Place les coins bleus sur les bords du ticket</p></div>
+  <div class="shoot two"><button class="btn" id="bWhole">Toute la photo</button><button class="btn main" id="bCrop">Recadrer</button></div></dialog>
+
 <dialog id="dBusy"><div class="in" style="justify-items:center;text-align:center"><div class="spin"></div><p id="busyText" role="status"></p><button class="btn" id="bStop">Saisir à la main</button></div></dialog>
 <dialog id="dReady"><div class="in"><h2 id="readyTitle"></h2><p id="readyText"></p><button class="btn main" id="bShare">Envoyer ou enregistrer</button><button class="btn" data-close>Fermer</button></div></dialog>
 
@@ -216,6 +245,7 @@ code{overflow-wrap:anywhere;background:var(--field);padding:10px 12px;border-rad
 <div id="toast" role="status" hidden></div>
 
 <script src="parser.js"></script>
+<script src="scan.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
